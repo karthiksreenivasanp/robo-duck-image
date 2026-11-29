@@ -41,7 +41,7 @@
     <string name="mode_quick">Quick</string>
     <string name="mode_original">Original</string>
     <string name="hint_quick">Quick · R2-D2 sounds, about 1.5 min per picture</string>
-    <string name="hint_original">Original · the exact file, about 15 min per MB</string>
+    <string name="hint_original">Original · the exact file, about 15-25 min per MB</string>
     <string name="calling">Calling the other phone</string>
     <string name="exact_sending">Exact copy %1$d%% · %2$s left</string>
     <string name="exact_checking">Checking what arrived · %1$d%%</string>

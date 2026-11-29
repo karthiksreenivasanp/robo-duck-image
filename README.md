@@ -6,7 +6,7 @@ switched with the chip at the top right:
 - **Quick:** the picture is shrunk to 1.2 KB and turned into cute R2-D2 style
   chirps; about 1.5 minutes per picture.
 - **Original:** the exact original file, byte for byte (checked with SHA-256),
-  with any missed parts resent automatically; about 14-22 minutes per MB.
+  with any missed parts resent automatically; about 14-24 minutes per MB.
 
 ![RoboDuck screens, light mode: ready, sending, receiving, received, Auto clean-up](docs/screens-light.jpg)
 ![The same screens in dark mode](docs/screens-dark.jpg)
@@ -55,7 +55,7 @@ Speed (the receiver picks it from a test burst, and adjusts it after every batch
 |---|---|---|
 | fast (8 phase steps, code rate 3/4) | quiet, phones close | about 14 min |
 | medium (4 phase steps, rate 3/4) | normal room | about 17 min |
-| steady (4 phase steps, rate 1/2) | noisy or echoey | about 22 min |
+| steady (4 phase steps, rate 1/2) | noisy or echoey | about 24 min |
 
 Sound has a hard ceiling here: phone speakers and microphones pass roughly
 1-10 kHz cleanly, and room echo smears fast symbols, so a 1 MB file in a minute
