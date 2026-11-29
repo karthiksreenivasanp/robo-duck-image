@@ -7,30 +7,34 @@ import kotlin.math.sin
 /**
  * Sound design and framing shared by sender and receiver.
  *
- * Each note is a 23 ms "wee-oo" swoop: the pitch rises and falls once across
- * 1.4-4.8 kHz (a triangle shape) with a little warble. A note starts at one
- * of 128 points of that swoop, which carries 7 bits. Notes are joined by
- * 2 ms pitch glides, so a phrase is one smooth, click-free warble, and the
- * phrases are separated by short breaths, like R2-D2 talking. Every phrase
- * opens with the same note ([PHRASE_SYNC]) so the receiver can get back in
- * step if either phone's audio skipped for a moment.
+ * Modelled on measurements of R2-D2's chatter (pitch mostly 0.8-3.6 kHz,
+ * warbling 20-30 times a second, faint overtones, ~0.4 s sounds with ~80 ms
+ * gaps). Each note is a 35 ms "wee-oo" warble: the pitch rises and falls
+ * once across 1.0-3.6 kHz (a ~29 Hz warble). A note starts at one of 128
+ * points of that warble, which carries 7 bits. Notes are joined by 2 ms
+ * pitch glides, so a sentence is one smooth, click-free warble, and the
+ * sentences are separated by short gaps. Every sentence opens with the same
+ * note ([PHRASE_SYNC]) so the receiver can get back in step if either
+ * phone's audio skipped for a moment.
  */
 object Chirp {
     const val SAMPLE_RATE = 44100
     const val BITS = 7
     const val N = 1 shl BITS              // 128 different notes
-    const val L = 1024                    // samples per note (23.2 ms)
+    const val L = 1536                    // samples per note (34.8 ms)
     const val GUARD = 96                  // samples of pitch glide between notes (2.2 ms)
     const val PERIOD = L + GUARD
-    const val STEP = L / N                // 8 samples between neighbouring start points
-    const val F_LOW = 1400.0
-    const val BANDWIDTH = 3400.0          // swoops between 1.4 and 4.8 kHz
-    private const val VIB_DEPTH = 80.0    // Hz of warble
-    private const val VIB_RATE = 86.0     // two warbles per note
+    const val STEP = L / N                // 12 samples between neighbouring start points
+    const val F_LOW = 1000.0
+    const val BANDWIDTH = 2600.0          // warbles between 1.0 and 3.6 kHz
+    /** Overtones (2nd, 3rd) mixed into every note, like R2-D2's slightly electronic tone. */
+    const val H2 = 0.13                   // about -18 dB
+    const val H3 = 0.05                   // about -26 dB
 
-    // Phrases ("sentences"): note counts and the breath after each, cycling.
-    private val PHRASE = intArrayOf(12, 20, 9, 16, 24, 11, 18, 14, 22, 10)
-    private val PAUSE = intArrayOf(4600, 6400, 4000, 5600, 7200, 4400, 6000, 5000, 6800, 4200)
+    // Sentences: note counts (0.25-0.75 s, R2-D2's are mostly 0.1-1.4 s) and the
+    // gap after each (75-100 ms; R2-D2's are mostly 25-215 ms), cycling.
+    private val PHRASE = intArrayOf(8, 16, 11, 20, 6, 13, 18, 9, 15, 12)
+    private val PAUSE = intArrayOf(3300, 4000, 3400, 4400, 3300, 3800, 4200, 3500, 3900, 3600)
     private val PHRASE_END = IntArray(PHRASE.size).also { var c = 0; for (i in PHRASE.indices) { c += PHRASE[i]; it[i] = c } }
     private val CYCLE = PHRASE.sum()
     const val FADE = 80                   // samples of fade at each phrase edge (1.8 ms)
@@ -41,7 +45,7 @@ object Chirp {
     const val SYNC_B = 90
     const val MAGIC = 0x55
     const val PHRASE_SYNC = 0             // the note that opens every phrase
-    const val FIRST_PAUSE = 4000          // breath between the header and the first phrase
+    const val FIRST_PAUSE = 4000          // gap between the header and the first sentence
     const val RESYNC_RANGE = 1600         // how far (samples) the receiver looks for a phrase start
 
     // Error correction: RS(127,99) over GF(128): fixes 14 wrong or 28 unsure notes per block.
@@ -63,11 +67,41 @@ object Chirp {
         val u = n.toDouble() / L + k.toDouble() / N
         val f = u - Math.floor(u)
         val tri = 1.0 - Math.abs(2.0 * f - 1.0)
-        return F_LOW + BANDWIDTH * tri + VIB_DEPTH * sin(2 * PI * VIB_RATE * n / SAMPLE_RATE)
+        return F_LOW + BANDWIDTH * tri
     }
+
+    /** One sample of a note's tone: the pitch plus faint overtones (phase in radians). */
+    fun voice(phase: Double): Double =
+        (sin(phase) + H2 * sin(2 * phase) + H3 * sin(3 * phase)) / (1 + H2 + H3)
 
     /** Pitch at the start (and, since the swoop is periodic, the end) of note [k]. */
     fun edgeFreq(k: Int): Double = freq(k, 0)
+
+    /**
+     * Sentence intonation, like R2-D2's questions and sighs: each sentence's notes
+     * are shifted up or down together along a slow melodic shape (rise, fall, arch,
+     * dip...). Both phones know the shapes, so the receiver follows them exactly.
+     */
+    private const val INTONATION = 230.0  // Hz at the shape's extremes
+    private val SHAPES: Array<(Double) -> Double> = arrayOf(
+        { t -> -1 + 2 * t },                          // rising, like a question
+        { t -> Math.sin(Math.PI * t) * 2 - 1 },       // arch
+        { t -> 1 - 2 * t },                           // falling, like a sigh
+        { t -> 0.6 * Math.cos(3 * Math.PI * t) },     // wobble
+        { t -> 1 - 2 * Math.sin(Math.PI * t) },       // dip
+        { t -> -0.8 + 1.8 * t * t }                   // slow then sharp rise
+    )
+
+    /** Pitch shift (Hz) of data note [index]; [opener] = the sync note just before it. */
+    fun intonation(index: Int, opener: Boolean = false): Double {
+        val p = index % CYCLE
+        var j = 0
+        while (PHRASE_END[j] <= p) j++
+        val start = if (j == 0) 0 else PHRASE_END[j - 1]
+        val m = PHRASE[j]
+        val t = if (opener) 0.0 else (p - start + 1).toDouble() / m
+        return INTONATION * SHAPES[j % SHAPES.size](t)
+    }
 
     /** Breath (in samples) after data note number [index], or 0 inside a phrase. */
     fun pauseAfter(index: Int): Int {

@@ -21,8 +21,8 @@ Requires Android 10 or newer.
 
 1. On the receiving phone, tap **Receive**. Allow the microphone.
 2. On the sending phone, tap **Send** and pick a picture.
-3. Hold the phones 10-50 cm apart. A transfer takes about a minute; the screen
-   shows the time left.
+3. Hold the phones 10-50 cm apart. A transfer takes about 1.5 minutes; the
+   screen shows the time left.
 4. The receiver shows each note it hears as a little pixel swoop and the
    picture building up from the top. It is saved to `Pictures/RoboDuck` (JPG).
 5. If a few parts were missed (someone talked loudly, say), the receiver keeps
@@ -56,10 +56,16 @@ never sent.
   same quality). The app tries several sizes, each at the best quality that
   fits 1.2 KB, and keeps the one that looks most like the original (SSIM).
   The receiver gets exactly that picture and saves it as a JPG.
-- **Sound:** each note is a 23 ms "wee-oo" swoop between 1.4 and 4.8 kHz with a
-  slight warble, starting at one of 128 points of the swoop (7 bits per note,
-  chirp spread spectrum). Notes are joined by 2 ms pitch glides, so phrases are
-  smooth and click-free, and phrases are separated by short breaths, R2-D2 style.
+- **Sound:** modelled on measurements of R2-D2's chatter (pitch mostly
+  0.8-3.6 kHz, warbling 20-30 times a second, faint overtones, short sentences
+  with ~80 ms gaps, sentences that rise like questions or fall like sighs).
+  Each note is a 35 ms "wee-oo" warble between 1.0 and 3.6 kHz with faint 2nd
+  and 3rd overtones, starting at one of 128 points of the warble (7 bits per
+  note, chirp spread spectrum). Notes are joined by 2 ms pitch glides, so
+  sentences are smooth and click-free; each sentence follows a slow melodic
+  shape (rise, fall, arch, dip) that the receiver knows in advance, and ends
+  with a 75-100 ms gap. The opening and closing are R2-style beep runs, glides
+  and swoops.
 - **Staying in step:** every phrase opens with the same note; the receiver
   re-locks on it (taking the earliest sharp match, and ignoring matches that
   don't stand out from noise), and tracks clock drift between the phones.

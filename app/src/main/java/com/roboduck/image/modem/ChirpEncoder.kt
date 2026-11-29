@@ -14,20 +14,20 @@ object ChirpEncoder {
         require(bytes.size in 1..0x1FFFFF) { "size out of range" }
         val out = Builder()
 
-        // A little R2-D2 style "hello" (the receiver ignores it).
-        out.sweep(1900.0, 3300.0, 0.07)
-        out.silence(0.03)
-        out.sweep(3300.0, 2500.0, 0.06, vibrato = 110.0, vibRate = 22.0)
-        out.silence(0.03)
-        out.sweep(2700.0, 2700.0, 0.09, vibrato = 320.0, vibRate = 34.0)
-        out.silence(0.03)
-        out.sweep(2100.0, 4300.0, 0.14, vibrato = 60.0, vibRate = 18.0)
+        // An R2-D2 style "hello" (the receiver ignores it): a warbling glide,
+        // a quick run of beeps, then a big rising swoop.
+        out.sweep(1300.0, 2100.0, 0.13, vibrato = 160.0, vibRate = 25.0)
+        out.silence(0.04)
+        for (f in doubleArrayOf(2400.0, 1700.0, 2900.0, 2000.0, 3200.0)) { out.sweep(f, f, 0.045); out.silence(0.012) }
+        out.silence(0.04)
+        out.sweep(1100.0, 3400.0, 0.17, curve = 2.0)
         out.silence(0.2)
 
         // Opening run: preamble, sync pair, header (then a breath).
         val notes = ArrayList<Int>()
         val pauses = ArrayList<Int>()
-        fun note(k: Int, pause: Int = 0) { notes.add(k); pauses.add(pause) }
+        val shifts = ArrayList<Double>()
+        fun note(k: Int, pause: Int = 0, shift: Double = 0.0) { notes.add(k); pauses.add(pause); shifts.add(shift) }
 
         repeat(Chirp.PREAMBLE) { note(0) }
         note(Chirp.SYNC_A)
@@ -68,19 +68,20 @@ object ChirpEncoder {
         }
         var phraseOpen = false
         for (i in stream.indices) {
-            if (!phraseOpen) { note(Chirp.PHRASE_SYNC); phraseOpen = true }
+            if (!phraseOpen) { note(Chirp.PHRASE_SYNC, 0, Chirp.intonation(i, opener = true)); phraseOpen = true }
             val p = Chirp.pauseAfter(i)
-            note(stream[i], if (i == stream.size - 1) 0 else p)
+            note(stream[i], if (i == stream.size - 1) 0 else p, Chirp.intonation(i))
             if (p > 0) phraseOpen = false
         }
-        out.notes(notes, pauses.toIntArray())
+        out.notes(notes, pauses.toIntArray(), shifts.toDoubleArray())
 
-        // A happy little "done".
+        // A happy R2-D2 style "done": a warble, three beeps, a falling glide.
         out.silence(0.15)
-        out.sweep(4300.0, 2500.0, 0.11, vibrato = 120.0, vibRate = 24.0)
-        out.silence(0.02)
-        out.sweep(2700.0, 3400.0, 0.06)
-        out.sweep(3400.0, 1700.0, 0.16, vibrato = 80.0, vibRate = 16.0)
+        out.sweep(1800.0, 1800.0, 0.22, vibrato = 400.0, vibRate = 25.0)
+        out.silence(0.04)
+        for (f in doubleArrayOf(2600.0, 3100.0, 2200.0)) { out.sweep(f, f, 0.05); out.silence(0.012) }
+        out.silence(0.03)
+        out.sweep(3000.0, 1200.0, 0.26, curve = 0.6)
         out.silence(0.12)
         return out.toArray()
     }
@@ -98,19 +99,25 @@ object ChirpEncoder {
 
         fun silenceSamples(n: Int) = repeat(n) { add(0f) }
 
-        /** A decorative whistle: pitch glides f0 -> f1 with an optional slow warble. */
-        fun sweep(f0: Double, f1: Double, sec: Double, vibrato: Double = 0.0, vibRate: Double = 20.0) {
+        /**
+         * A decorative R2-D2 style sound: pitch glides f0 -> f1 (shaped by [curve]:
+         * 1 = even, >1 starts slow, <1 starts fast) with an optional warble.
+         */
+        fun sweep(
+            f0: Double, f1: Double, sec: Double,
+            vibrato: Double = 0.0, vibRate: Double = 25.0, curve: Double = 1.0
+        ) {
             val n = (sec * Chirp.SAMPLE_RATE).toInt()
-            val fade = minOf(n / 4, 300)
+            val fade = minOf(n / 5, 220)
             var phase = 0.0
             for (i in 0 until n) {
-                val t = i.toDouble() / n
+                val t = Math.pow(i.toDouble() / n, curve)
                 val ease = t * t * (3 - 2 * t)
                 val f = f0 + (f1 - f0) * ease + vibrato * sin(2 * PI * vibRate * i / Chirp.SAMPLE_RATE)
                 var env = 1.0
                 if (i < fade) env = i.toDouble() / fade
                 if (n - 1 - i < fade) env = (n - 1 - i).toDouble() / fade
-                add((sin(phase) * env * AMP).toFloat())
+                add((Chirp.voice(phase) * env * AMP).toFloat())
                 phase += 2 * PI * f / Chirp.SAMPLE_RATE
             }
         }
@@ -120,7 +127,7 @@ object ChirpEncoder {
          * pitch glide to the next one; [pauses] gives the breath after a note
          * (and ends the phrase).
          */
-        fun notes(symbols: List<Int>, pauses: IntArray) {
+        fun notes(symbols: List<Int>, pauses: IntArray, shifts: DoubleArray) {
             var phase = 0.0
             var phraseStart = true
             for (i in symbols.indices) {
@@ -131,20 +138,20 @@ object ChirpEncoder {
                     var env = 1.0
                     if (phraseStart && n < Chirp.FADE) env = n.toDouble() / Chirp.FADE
                     if (phraseEnd && Chirp.L - 1 - n < Chirp.FADE) env = (Chirp.L - 1 - n).toDouble() / Chirp.FADE
-                    add((sin(phase) * env * AMP).toFloat())
-                    phase += 2 * PI * Chirp.freq(k, n) / Chirp.SAMPLE_RATE
+                    add((Chirp.voice(phase) * env * AMP).toFloat())
+                    phase += 2 * PI * (Chirp.freq(k, n) + shifts[i]) / Chirp.SAMPLE_RATE
                 }
                 if (phraseEnd) {
                     if (!last) silenceSamples(pauses[i])
                     phase = 0.0
                     phraseStart = true
                 } else {
-                    val f0 = Chirp.freq(k, Chirp.L)
-                    val f1 = Chirp.edgeFreq(symbols[i + 1])
+                    val f0 = Chirp.freq(k, Chirp.L) + shifts[i]
+                    val f1 = Chirp.edgeFreq(symbols[i + 1]) + shifts[i + 1]
                     for (g in 0 until Chirp.GUARD) {
                         val t = g.toDouble() / Chirp.GUARD
                         val f = f0 + (f1 - f0) * t * t * (3 - 2 * t)
-                        add((sin(phase) * AMP).toFloat())
+                        add((Chirp.voice(phase) * AMP).toFloat())
                         phase += 2 * PI * f / Chirp.SAMPLE_RATE
                     }
                     phraseStart = false

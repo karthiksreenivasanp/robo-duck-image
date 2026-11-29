@@ -240,8 +240,8 @@ class Spectrum {
     companion object {
         const val N = 256                 // 5.8 ms windows: fast enough to see each sweep
         const val ROWS = 28
-        private const val F_LO = 1500.0
-        private const val F_HI = 6300.0
+        private const val F_LO = 800.0
+        private const val F_HI = 4400.0
     }
 
     private val window = FloatArray(N) { (0.5 - 0.5 * cos(2 * PI * it / (N - 1))).toFloat() }

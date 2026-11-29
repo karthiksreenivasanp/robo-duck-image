@@ -124,6 +124,7 @@ class ChirpDecoder(
     }
 
     fun reset() {
+        shift = 0.0
         state = State.SEARCH
         runK = -1
         runCount = 0
@@ -155,21 +156,60 @@ class ChirpDecoder(
         }
     }
 
-    private fun energy(k: Int, start: Int): Double {
+    // Current pitch shift (sentence intonation) and the window turned back by it.
+    private var shift = 0.0
+    private var rotShift = Double.NaN
+    private val rotC = FloatArray(Chirp.L)
+    private val rotS = FloatArray(Chirp.L)
+    private val yr = FloatArray(Chirp.L)
+    private val yi = FloatArray(Chirp.L)
+
+    private fun prepareShift() {
+        if (shift == rotShift) return
+        for (n in 0 until Chirp.L) {
+            val a = 2 * Math.PI * shift * n / Chirp.SAMPLE_RATE
+            rotC[n] = Math.cos(a).toFloat()
+            rotS[n] = Math.sin(a).toFloat()
+        }
+        rotShift = shift
+    }
+
+    /** Puts the window at [start], turned back by the current pitch shift, into yr/yi. False if not available. */
+    private fun window(start: Int): Boolean {
         val off = start - base
-        if (off < 0 || off + Chirp.L > len) return 0.0
+        if (off < 0 || off + Chirp.L > len) return false
+        if (shift == 0.0) {
+            for (n in 0 until Chirp.L) { yr[n] = data[off + n]; yi[n] = 0f }
+        } else {
+            prepareShift()
+            for (n in 0 until Chirp.L) { val x = data[off + n]; yr[n] = x * rotC[n]; yi[n] = -x * rotS[n] }
+        }
+        return true
+    }
+
+    /** Correlation energy of note [k] with the prepared window. */
+    private fun corr(k: Int): Double {
         val tb = k * Chirp.L
         val c = t.cosT
         val s = t.sinT
         var re = 0.0
         var im = 0.0
-        for (n in 0 until Chirp.L) {
-            val x = data[off + n]
-            re += x * c[tb + n]
-            im += x * s[tb + n]
+        if (shift == 0.0) {
+            for (n in 0 until Chirp.L) {
+                val x = yr[n]
+                re += x * c[tb + n]
+                im += x * s[tb + n]
+            }
+        } else {
+            for (n in 0 until Chirp.L) {
+                re += yr[n] * c[tb + n] + yi[n] * s[tb + n]
+                im += yr[n] * s[tb + n] - yi[n] * c[tb + n]
+            }
         }
         return re * re + im * im
     }
+
+    private fun energy(k: Int, start: Int): Double = if (window(start)) corr(k) else 0.0
 
     private class Result(val k: Int, val ratio: Double)
 
@@ -177,8 +217,9 @@ class ChirpDecoder(
         var best = -1
         var bestE = -1.0
         var sum = 0.0
+        val ok = window(start)
         for (k in 0 until Chirp.N) {
-            val e = energy(k, start)
+            val e = if (ok) corr(k) else 0.0
             sum += e
             if (e > bestE) { bestE = e; best = k }
         }
@@ -290,6 +331,7 @@ class ChirpDecoder(
 
     /** Finds the phrase-opening note near [pos] and steps past it, back in time with the sender. */
     private fun resync() {
+        shift = Chirp.intonation(received, opener = true)
         val range = if (wideNext) 2 * Chirp.RESYNC_RANGE else Chirp.RESYNC_RANGE
         val count = range / 2 + 1
         val es = DoubleArray(count)
@@ -350,6 +392,7 @@ class ChirpDecoder(
     private fun dataStep() {
         if (needResync) { resync(); return }
         val index = received
+        shift = Chirp.intonation(index)
         val pause = if (index < totalNotes - 1) Chirp.pauseAfter(index) else 0
         val r = read(if (pause > 0) Chirp.L + pause else Chirp.PERIOD)
         if (pause > 0) needResync = true
