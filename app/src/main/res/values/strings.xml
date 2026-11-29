@@ -38,4 +38,19 @@
     <string name="done_original">Original</string>
     <string name="done_saved">Saved to Gallery</string>
     <string name="done_save_failed">Could not save</string>
+    <string name="mode_quick">Quick</string>
+    <string name="mode_original">Original</string>
+    <string name="hint_quick">Quick · R2-D2 sounds, about 1.5 min per picture</string>
+    <string name="hint_original">Original · the exact file, about 15 min per MB</string>
+    <string name="calling">Calling the other phone</string>
+    <string name="exact_sending">Exact copy %1$d%% · %2$s left</string>
+    <string name="exact_checking">Checking what arrived · %1$d%%</string>
+    <string name="exact_resending">Resending missed parts · %1$d%%</string>
+    <string name="exact_sent">Sent · the other phone confirmed an exact copy</string>
+    <string name="exact_listening">Listening for an exact copy</string>
+    <string name="exact_receiving">Receiving exact copy %1$d%% · %2$s left</string>
+    <string name="exact_saved">Saved %1$s · exact copy, SHA-256 checked</string>
+    <string name="exact_check_failed">Arrived, but it failed the SHA-256 check</string>
+    <string name="exact_save_failed">Exact copy received, could not save</string>
+    <string name="too_big">Too big for Original mode (16 MB max)</string>
 </resources>

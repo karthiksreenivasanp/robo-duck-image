@@ -226,6 +226,52 @@ object ImageCodec {
         return out.toByteArray()
     }
 
+    /**
+     * Saves a received original file byte for byte under its own name: pictures
+     * in Pictures/RoboDuck, anything else in Download/RoboDuck. Returns the name
+     * it was saved as (the system adds a number if the name is taken), or null.
+     */
+    fun saveOriginal(context: Context, bytes: ByteArray, name: String, mime: String): String? {
+        val cr = context.contentResolver
+        val safe = name.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), "_").trim().ifEmpty { "roboduck_file" }
+        val type = mime.ifEmpty { "application/octet-stream" }
+        val image = type.startsWith("image/")
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, safe)
+            put(MediaStore.MediaColumns.MIME_TYPE, type)
+            put(
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                (if (image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/RoboDuck"
+            )
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val collection = if (image) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        return try {
+            val uri = cr.insert(collection, values) ?: return null
+            cr.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            cr.update(uri, values, null, null)
+            cr.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else safe
+            } ?: safe
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** A picture for the screen from a whole or partly arrived image file (null if it can't be shown yet). */
+    fun displayable(bytes: ByteArray, length: Int, maxSide: Int = 1600): Bitmap? = try {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, length, o)
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= maxSide || o.outHeight / (sample * 2) >= maxSide) sample *= 2
+        if (o.outWidth <= 0) null
+        else BitmapFactory.decodeByteArray(bytes, 0, length, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (e: Throwable) {
+        null
+    }
+
     /** Saves a JPG in Pictures/RoboDuck. */
     fun save(context: Context, jpg: ByteArray, suffix: String = ""): Boolean {
         val cr = context.contentResolver

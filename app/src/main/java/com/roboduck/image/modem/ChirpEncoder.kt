@@ -14,14 +14,7 @@ object ChirpEncoder {
         require(bytes.size in 1..0x1FFFFF) { "size out of range" }
         val out = Builder()
 
-        // An R2-D2 style "hello" (the receiver ignores it): a warbling glide,
-        // a quick run of beeps, then a big rising swoop.
-        out.sweep(1300.0, 2100.0, 0.13, vibrato = 160.0, vibRate = 25.0)
-        out.silence(0.04)
-        for (f in doubleArrayOf(2400.0, 1700.0, 2900.0, 2000.0, 3200.0)) { out.sweep(f, f, 0.045); out.silence(0.012) }
-        out.silence(0.04)
-        out.sweep(1100.0, 3400.0, 0.17, curve = 2.0)
-        out.silence(0.2)
+        hello(out)
 
         // Opening run: preamble, sync pair, header (then a breath).
         val notes = ArrayList<Int>()
@@ -75,7 +68,36 @@ object ChirpEncoder {
         }
         out.notes(notes, pauses.toIntArray(), shifts.toDoubleArray())
 
-        // A happy R2-D2 style "done": a warble, three beeps, a falling glide.
+        goodbye(out)
+        return out.toArray()
+    }
+
+    /** The R2-D2 style "hello" on its own (Original mode opens with it). */
+    fun hello(): FloatArray = Builder().also { hello(it) }.toArray()
+
+    /** The happy R2-D2 style "done" on its own. */
+    fun goodbye(): FloatArray = Builder().also { goodbye(it) }.toArray()
+
+    /** A short questioning "bwee?" (Original mode's receiver answers with it). */
+    fun query(): FloatArray = Builder().also {
+        it.sweep(1500.0, 2600.0, 0.09, curve = 1.6)
+        it.silence(0.02)
+        it.sweep(2300.0, 2300.0, 0.04)
+        it.silence(0.08)
+    }.toArray()
+
+    // A warbling glide, a quick run of beeps, then a big rising swoop (the receiver ignores it).
+    private fun hello(out: Builder) {
+        out.sweep(1300.0, 2100.0, 0.13, vibrato = 160.0, vibRate = 25.0)
+        out.silence(0.04)
+        for (f in doubleArrayOf(2400.0, 1700.0, 2900.0, 2000.0, 3200.0)) { out.sweep(f, f, 0.045); out.silence(0.012) }
+        out.silence(0.04)
+        out.sweep(1100.0, 3400.0, 0.17, curve = 2.0)
+        out.silence(0.2)
+    }
+
+    // A warble, three beeps, a falling glide.
+    private fun goodbye(out: Builder) {
         out.silence(0.15)
         out.sweep(1800.0, 1800.0, 0.22, vibrato = 400.0, vibRate = 25.0)
         out.silence(0.04)
@@ -83,7 +105,6 @@ object ChirpEncoder {
         out.silence(0.03)
         out.sweep(3000.0, 1200.0, 0.26, curve = 0.6)
         out.silence(0.12)
-        return out.toArray()
     }
 
     private class Builder {

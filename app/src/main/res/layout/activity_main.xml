@@ -34,6 +34,19 @@
             android:textAllCaps="true"
             android:textColor="@color/ink"
             android:textSize="24sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <!-- Quick (R2-D2 sounds, small picture) or Original (exact file) -->
+        <com.roboduck.image.NeoButton
+            android:id="@+id/mode_toggle"
+            style="@style/NeoChip"
+            android:layout_width="104dp"
+            android:layout_height="38dp"
+            android:text="@string/mode_quick" />
     </LinearLayout>
 
     <View

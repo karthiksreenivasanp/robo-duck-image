@@ -13,12 +13,15 @@ import com.roboduck.image.modem.Chirp
 import com.roboduck.image.modem.ChirpDecoder
 import kotlin.math.sqrt
 
-/** Records from the microphone and feeds the decoder on its own thread. */
+/** Records from the microphone and feeds [sink] (a decoder) on its own thread. */
 class Recorder(
     private val audioManager: AudioManager,
-    private val decoder: ChirpDecoder,
+    private val sink: (FloatArray, Int) -> Unit,
     private val cb: Callback
 ) : Thread("recorder") {
+
+    constructor(audioManager: AudioManager, decoder: ChirpDecoder, cb: Callback) :
+        this(audioManager, { f, n -> decoder.feed(f, n) }, cb)
 
     interface Callback {
         fun onLevel(rms: Float)
@@ -87,7 +90,7 @@ class Recorder(
                 }
                 cb.onLevel(sqrt(sum / n).toFloat())
                 cb.onSpectrum(spectrum.columns(floats, n))
-                decoder.feed(floats, n)
+                sink(floats, n)
             }
         } finally {
             try { rec.stop() } catch (_: Exception) {}

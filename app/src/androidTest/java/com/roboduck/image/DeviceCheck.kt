@@ -15,6 +15,9 @@ import com.roboduck.image.enhance.RgbImage
 import com.roboduck.image.modem.ChirpDecoder
 import com.roboduck.image.modem.ChirpEncoder
 import com.roboduck.image.modem.Payload
+import com.roboduck.image.lossless.OfdmReceiver
+import com.roboduck.image.lossless.ReceiverSession
+import com.roboduck.image.lossless.SenderSession
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -151,6 +154,72 @@ class DeviceCheck {
         assertArrayEquals(p.payload, result)
     }
 
+    /** A growing sound track, indexed by sample. */
+    private class Track {
+        var a = FloatArray(1 shl 20)
+        fun write(at: Int, x: FloatArray) {
+            if (at + x.size > a.size) a = a.copyOf(maxOf(at + x.size, a.size * 2))
+            x.copyInto(a, at)
+        }
+        operator fun get(i: Int) = if (i in a.indices) a[i] else 0f
+    }
+
+    @Test
+    fun original() {
+        log("== Original mode: a real photo file sent byte for byte (both phones' code on this device, simulated room between them)")
+        val file = inst.context.assets.open("photos/fruits.jpg").use { it.readBytes() }
+        val s = SenderSession(file, "fruits.jpg", "image/jpeg")
+        val r = ReceiverSession()
+        val txS = Track(); val txR = Track()
+        var now = 0
+        var decodeNs = 0L
+        val ms = { now * 1000L / 44100 }
+        val recS = OfdmReceiver(object : OfdmReceiver.Listener {
+            override fun onFrame(kind: Int, payload: ByteArray?, quality: Float) = s.onFrame(kind, payload, quality, ms())
+        })
+        val recR = OfdmReceiver(object : OfdmReceiver.Listener {
+            override fun onFrame(kind: Int, payload: ByteArray?, quality: Float) = r.onFrame(kind, payload, quality, ms())
+            override fun onProbe(phaseErrorDeg: Double) = r.onProbe(phaseErrorDeg)
+        })
+        val taps = listOf(0 to 0.5f, 309 to 0.2f, 1014 to 0.1f, 2690 to 0.05f)
+        val rnd = Random(3)
+        val noise = 0.16 * 0.5 / Math.pow(10.0, 20.0 / 20)
+        var playS = -1; var playR = -1; var quietS = 0; var quietR = 0
+        var finishedAt = -1
+        val block = 2048
+        val t0 = SystemClock.elapsedRealtime()
+        while (now < 44100 * 600) {
+            if (playS in 0..now) { playS = -1; quietS = now + 6615; s.played(ms()) }
+            if (playR in 0..now) { playR = -1; quietR = now + 6615; r.played(ms()) }
+            if (playS < 0) s.next(ms())?.let { txS.write(now, it); playS = now + it.size }
+            if (playR < 0) r.next(ms())?.let { txR.write(now, it); playR = now + it.size }
+            val micS = FloatArray(block); val micR = FloatArray(block)
+            for (n in 0 until block) {
+                val t = now + n
+                var toR = 0f; var toS = 0f
+                for ((d, g) in taps) { toR += g * txS[t - d]; toS += g * txR[t - d] }
+                micR[n] = (if (playR >= 0 || t < quietR) 0f else toR) + (rnd.nextGaussian() * noise).toFloat()
+                micS[n] = (if (playS >= 0 || t < quietS) 0f else toS) + (rnd.nextGaussian() * noise).toFloat()
+            }
+            val d0 = System.nanoTime()
+            recR.feed(micR)
+            decodeNs += System.nanoTime() - d0
+            recS.feed(micS)
+            now += block
+            if (s.phase == SenderSession.Phase.FAILED) break
+            if (s.phase == SenderSession.Phase.FINISHED && playS < 0) { if (finishedAt < 0) finishedAt = now else if (now > finishedAt + 22050) break }
+        }
+        val wall = SystemClock.elapsedRealtime() - t0
+        val sec = now / 44100.0
+        val exact = r.verified && r.file.contentEquals(file)
+        log(
+            "file %d bytes -> %.1f s of sound (%.1f kbps incl. checks), sender %s, resent %d parts, receiver verified SHA-256: %s, byte-identical: %s | receiver decoding took %.1f s = %.1f%% of real time (whole two-phone simulation %.1f s)".format(
+                file.size, sec, file.size * 8 / 1000.0 / sec, s.phase, s.resent, r.verified, exact, decodeNs / 1e9, 100 * decodeNs / 1e9 / sec, wall / 1000.0
+            )
+        )
+        assertTrue("not an exact copy", exact)
+    }
+
     @Test
     fun tools() {
         log("== ImageJ picture tools")
@@ -239,7 +308,14 @@ class DeviceCheck {
             sc.onActivity { it.findViewById<View>(R.id.tool_auto).performClick() }
             Thread.sleep(2500)
             shot("5-auto")
+            val jpg = inst.context.assets.open("photos/fruits.jpg").use { it.readBytes() }
+            val whole = ImageCodec.displayable(jpg, jpg.size)!!
+            val part = ImageCodec.displayable(jpg, jpg.size * 55 / 100, 1024)!!
+            sc.onActivity { it.demoExactSending(whole, 0.38f) }
+            shot("6-original-sending")
+            sc.onActivity { it.demoExactReceiving(part, 0.55f) }
+            shot("7-original-receiving")
         }
-        log("saved 5 screenshots$suffix")
+        log("saved 7 screenshots$suffix")
     }
 }
